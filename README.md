@@ -43,7 +43,7 @@ No build step is required. Load the repository folder directly as an unpacked ex
 
 ## Disclaimer / 注意事項
 
-- This is an unofficial open-source tool and is **not affiliated with or endorsed by Amazon**.
+- This is an unofficial source-available tool and is **not affiliated with or endorsed by Amazon**.
 - It uses Amazon Photos' internal web endpoints; changes by Amazon may require updates.
 - Setting very high concurrency may trigger temporary rate limits (`429`); 8–12 concurrent uploads is a good starting point.
 - Very large video files (>2 GB) may hit Amazon Photos' web upload size limit.
@@ -60,4 +60,4 @@ node --test tests/*.test.mjs
 
 ## License
 
-[MIT](LICENSE)
+[MIT + No Capture License (MITNC-1.1)](LICENSE) (`SPDX-License-Identifier: LicenseRef-MITNC-1.1`, Source-Available)
