@@ -45,6 +45,10 @@ const els = {
   primaryActionBtn: $('primaryActionBtn'),
   retryFailedBtn: $('retryFailedBtn'),
   clearBtn: $('clearBtn'),
+  resultBar: $('resultBar'),
+  resultMetrics: $('resultMetrics'),
+  copyReportBtn: $('copyReportBtn'),
+  trashUploadedBtn: $('trashUploadedBtn'),
   filterTabs: $('filterTabs'),
   queueList: $('queueList'),
 };
@@ -59,6 +63,8 @@ const state = {
   selectedAlbumMode: 'none', // 'none' | 'new' | <albumId>
   filter: 'all', // 'all' | 'active' | 'done' | 'error'
   toastTimer: null,
+  trashConfirming: false,
+  trashBusy: false,
 };
 
 const workerUrl = new URL('./md5-worker.js', import.meta.url);
@@ -434,6 +440,64 @@ function handleEngineEvent(event) {
   }
 }
 
+function formatElapsed(ms) {
+  const sec = ms / 1000;
+  if (sec < 60) return `${sec.toFixed(1)} 秒`;
+  const m = Math.floor(sec / 60);
+  const rem = (sec - m * 60).toFixed(1);
+  return `${m} 分 ${rem} 秒`;
+}
+
+function buildReportText(snap) {
+  const elapsedSec = snap.elapsedMs / 1000;
+  const mbps = (snap.avgUploadBps * 8) / 1_000_000;
+  const mbs = snap.avgUploadBps / (1024 * 1024);
+  const peakMbs = snap.peakSpeedBps / (1024 * 1024);
+  const sizeGb = snap.uploadedBytes / (1024 * 1024 * 1024);
+  const dateStr = new Date().toISOString().slice(0, 19).replace('T', ' ');
+  return [
+    `[Amazon Photos Fast Uploader Benchmark] ${dateStr}`,
+    `- Domain: amazon.${state.domain}`,
+    `- Concurrency: ${snap.concurrency}`,
+    `- Skip duplicates: ${els.skipDuplicatesToggle.checked ? 'ON' : 'OFF'}`,
+    `- Uploaded: ${snap.done} files (${formatBytes(snap.uploadedBytes)} / ${sizeGb.toFixed(2)} GiB)`,
+    `- Skipped: ${snap.skipped} | Failed: ${snap.failed}`,
+    `- Elapsed: ${elapsedSec.toFixed(2)}s (${formatElapsed(snap.elapsedMs)})`,
+    `- Avg Throughput: ${mbs.toFixed(2)} MiB/s (${mbps.toFixed(1)} Mbps) | Peak: ${peakMbs.toFixed(2)} MiB/s`,
+    `| ${snap.concurrency} 並列 | ${snap.done} 枚 (${sizeGb.toFixed(2)} GiB) | ${elapsedSec.toFixed(1)} 秒 | ${mbs.toFixed(1)} MiB/s (${mbps.toFixed(0)} Mbps) | ${peakMbs.toFixed(1)} MiB/s |`,
+  ].join('\n');
+}
+
+function renderResultBar(snap) {
+  const isFinished = !snap.running && !snap.paused && snap.queued === 0 && snap.active === 0 && snap.elapsedMs > 0;
+  els.resultBar.classList.toggle('hidden', !isFinished);
+  if (!isFinished) {
+    state.trashConfirming = false;
+    return;
+  }
+
+  const mbs = snap.avgUploadBps / (1024 * 1024);
+  const mbps = (snap.avgUploadBps * 8) / 1_000_000;
+  const peakMbs = snap.peakSpeedBps / (1024 * 1024);
+  if (snap.done > 0) {
+    els.resultMetrics.innerHTML =
+      `所要 <strong>${formatElapsed(snap.elapsedMs)}</strong> · 平均 <strong>${mbs.toFixed(1)} MB/s</strong> (${mbps.toFixed(0)} Mbps) · 最大 ${peakMbs.toFixed(1)} MB/s`;
+  } else {
+    els.resultMetrics.innerHTML =
+      `所要 <strong>${formatElapsed(snap.elapsedMs)}</strong> · 新規アップロード 0 件（重複スキップ ${snap.skipped} 件）`;
+  }
+
+  const canTrash = snap.uploadedNodeCount > 0 && state.connected;
+  els.trashUploadedBtn.classList.toggle('hidden', !canTrash);
+  if (canTrash && !state.trashBusy) {
+    els.trashUploadedBtn.disabled = false;
+    els.trashUploadedBtn.classList.toggle('confirming', state.trashConfirming);
+    els.trashUploadedBtn.textContent = state.trashConfirming
+      ? `本当に ${snap.uploadedNodeCount} 件をゴミ箱へ？`
+      : `今回分(${snap.uploadedNodeCount})をゴミ箱へ`;
+  }
+}
+
 /* Render Queue & Metrics */
 function renderSnapshot(snap) {
   const hasItems = snap.total > 0;
@@ -496,6 +560,7 @@ function renderSnapshot(snap) {
   els.retryFailedBtn.classList.toggle('hidden', snap.failed === 0 || (snap.running && !snap.paused));
   els.clearBtn.textContent = snap.running && !snap.paused ? '中止' : 'クリア';
 
+  renderResultBar(snap);
   renderQueueList(snap.items);
 }
 
@@ -699,11 +764,58 @@ els.retryFailedBtn.addEventListener('click', () => {
 });
 els.clearBtn.addEventListener('click', () => {
   const snap = engine.getSnapshot();
+  state.trashConfirming = false;
   if (snap.queued > 0 && snap.completedCount > 0 && !snap.running) {
     engine.clearCompleted();
   } else {
     engine.clearAll();
     els.toastBanner.classList.add('hidden');
+  }
+});
+
+els.copyReportBtn.addEventListener('click', async () => {
+  const report = buildReportText(engine.getSnapshot());
+  try {
+    await navigator.clipboard.writeText(report);
+    showToast('実測レポートをクリップボードにコピーしました。', 'ok', 2800);
+  } catch {
+    showToast('コピーに失敗しました。', 'err', 3000);
+  }
+});
+
+els.trashUploadedBtn.addEventListener('click', async () => {
+  if (state.trashBusy || !state.client) return;
+  const nodeIds = engine.getUploadedNodeIds();
+  if (nodeIds.length === 0) return;
+
+  if (!state.trashConfirming) {
+    state.trashConfirming = true;
+    renderResultBar(engine.getSnapshot());
+    return;
+  }
+
+  state.trashConfirming = false;
+  state.trashBusy = true;
+  els.trashUploadedBtn.disabled = true;
+  els.trashUploadedBtn.classList.remove('confirming');
+  els.trashUploadedBtn.textContent = `ゴミ箱へ移動中 (0/${nodeIds.length})…`;
+
+  try {
+    const count = await state.client.trashNodes(nodeIds, (done, total) => {
+      els.trashUploadedBtn.textContent = `ゴミ箱へ移動中 (${done}/${total})…`;
+    });
+    // Mark trashed items so they can't be trashed twice
+    for (const item of engine.items) {
+      if (item.status === 'done' && item.nodeId) {
+        item.nodeId = null;
+      }
+    }
+    showToast(`今回アップロードした ${count} 件をゴミ箱へ移動しました。`, 'ok', 5000);
+  } catch (err) {
+    showToast(`ゴミ箱への移動に失敗: ${err?.message || err}`, 'err', 5000);
+  } finally {
+    state.trashBusy = false;
+    renderSnapshot(engine.getSnapshot());
   }
 });
 

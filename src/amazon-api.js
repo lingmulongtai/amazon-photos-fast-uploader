@@ -1,4 +1,5 @@
 export const MAX_ALBUM_BATCH_SIZE = 25;
+export const MAX_TRASH_BATCH_SIZE = 25;
 
 export const BASE_PARAMS = {
   asset: 'ALL',
@@ -270,6 +271,32 @@ export class AmazonPhotosClient {
         }),
       });
     }
+  }
+
+  async trashNodes(nodeIds, onProgress = null) {
+    const unique = [...new Set((nodeIds || []).filter(Boolean))];
+    if (unique.length === 0) return 0;
+
+    let trashed = 0;
+    const chunkSize = MAX_TRASH_BATCH_SIZE;
+    for (let i = 0; i < unique.length; i += chunkSize) {
+      const chunk = unique.slice(i, i + chunkSize);
+      await this._fetchJson(`${this.driveUrl}/trash`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          recurse: 'true',
+          op: 'add',
+          conflictResolution: 'RENAME',
+          value: chunk,
+          resourceVersion: 'V2',
+          ContentType: 'JSON',
+        }),
+      });
+      trashed += chunk.length;
+      if (onProgress) onProgress(trashed, unique.length);
+    }
+    return trashed;
   }
 
   async findExistingByMd5(md5Hex) {

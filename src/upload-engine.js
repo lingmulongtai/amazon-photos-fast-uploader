@@ -117,11 +117,13 @@ export class UploadEngine {
     this.pendingAlbumNodeIds = [];
     this.albumFlushInFlight = null;
 
-    // Speed sampling (3s sliding window)
+    // Speed sampling (3s sliding window) & accurate benchmark timing
     this.speedSamples = [];
     this.lastEmitTs = 0;
     this.emitTimer = null;
-    this.sessionStartedAt = null;
+    this.activeRunStartedAt = null;
+    this.accumulatedActiveMs = 0;
+    this.peakSpeedBps = 0;
   }
 
   setClient(client) {
@@ -183,8 +185,8 @@ export class UploadEngine {
     if (!hasWork) return;
     this.running = true;
     this.paused = false;
-    if (!this.sessionStartedAt) {
-      this.sessionStartedAt = Date.now();
+    if (!this.activeRunStartedAt) {
+      this.activeRunStartedAt = Date.now();
     }
     this._pump();
     this._scheduleUpdate(true);
@@ -193,6 +195,10 @@ export class UploadEngine {
   pause() {
     if (!this.running || this.paused) return;
     this.paused = true;
+    if (this.activeRunStartedAt) {
+      this.accumulatedActiveMs += Date.now() - this.activeRunStartedAt;
+      this.activeRunStartedAt = null;
+    }
     for (const [id, ctrl] of this.activeControllers.entries()) {
       ctrl.abort();
       this.activeControllers.delete(id);
@@ -204,6 +210,9 @@ export class UploadEngine {
     if (!this.paused) return;
     this.paused = false;
     this.running = true;
+    if (!this.activeRunStartedAt) {
+      this.activeRunStartedAt = Date.now();
+    }
     this._pump();
     this._scheduleUpdate(true);
   }
@@ -222,6 +231,9 @@ export class UploadEngine {
     if (count > 0 && this.client) {
       this.running = true;
       this.paused = false;
+      if (!this.activeRunStartedAt) {
+        this.activeRunStartedAt = Date.now();
+      }
       this._pump();
     }
     this._scheduleUpdate(true);
@@ -235,7 +247,9 @@ export class UploadEngine {
     if (this.items.length === 0) {
       this.running = false;
       this.paused = false;
-      this.sessionStartedAt = null;
+      this.activeRunStartedAt = null;
+      this.accumulatedActiveMs = 0;
+      this.peakSpeedBps = 0;
       this.speedSamples = [];
     }
     this._scheduleUpdate(true);
@@ -251,7 +265,9 @@ export class UploadEngine {
     this.items = [];
     this.pendingAlbumNodeIds = [];
     this.speedSamples = [];
-    this.sessionStartedAt = null;
+    this.activeRunStartedAt = null;
+    this.accumulatedActiveMs = 0;
+    this.peakSpeedBps = 0;
     this.paused = false;
     this._scheduleUpdate(true);
   }
@@ -333,6 +349,10 @@ export class UploadEngine {
     if (this.running) {
       if (this.albumId && this.pendingAlbumNodeIds.length > 0) {
         await this._flushAlbum(true);
+      }
+      if (this.activeRunStartedAt) {
+        this.accumulatedActiveMs += Date.now() - this.activeRunStartedAt;
+        this.activeRunStartedAt = null;
       }
       this.running = false;
       this._scheduleUpdate(true);
@@ -532,9 +552,20 @@ export class UploadEngine {
     }
   }
 
+  getElapsedMs() {
+    return this.accumulatedActiveMs + (this.activeRunStartedAt ? Date.now() - this.activeRunStartedAt : 0);
+  }
+
+  getUploadedNodeIds() {
+    return this.items
+      .filter((it) => it.status === 'done' && it.nodeId)
+      .map((it) => it.nodeId);
+  }
+
   getSnapshot() {
     let totalBytes = 0;
     let transferredBytes = 0;
+    let uploadedBytes = 0;
     let done = 0;
     let skipped = 0;
     let failed = 0;
@@ -546,6 +577,7 @@ export class UploadEngine {
       if (item.status === 'done') {
         done++;
         transferredBytes += item.size;
+        uploadedBytes += item.size;
       } else if (item.status === 'skipped') {
         skipped++;
         transferredBytes += item.size;
@@ -554,12 +586,18 @@ export class UploadEngine {
       } else if (item.status === 'uploading' || item.status === 'hashing') {
         active++;
         transferredBytes += item.loaded;
+        uploadedBytes += item.loaded;
       } else {
         queued++;
       }
     }
 
     const speedBps = this.running && !this.paused ? this._computeSpeedBps() : 0;
+    if (speedBps > this.peakSpeedBps) {
+      this.peakSpeedBps = speedBps;
+    }
+    const elapsedMs = this.getElapsedMs();
+    const avgUploadBps = elapsedMs > 0 && uploadedBytes > 0 ? (uploadedBytes / elapsedMs) * 1000 : 0;
     const remainingBytes = Math.max(0, totalBytes - transferredBytes);
     const etaSeconds = speedBps > 0 ? remainingBytes / speedBps : null;
     const completedCount = done + skipped;
@@ -579,8 +617,13 @@ export class UploadEngine {
       completedCount,
       totalBytes,
       transferredBytes,
+      uploadedBytes,
       progress,
       speedBps,
+      peakSpeedBps: this.peakSpeedBps,
+      avgUploadBps,
+      elapsedMs,
+      uploadedNodeCount: this.getUploadedNodeIds().length,
       etaSeconds,
       items: this.items,
     };

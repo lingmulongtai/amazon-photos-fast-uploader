@@ -160,6 +160,14 @@
             <button class="btn btn-ghost" id="clearBtn" type="button">クリア</button>
           </div>
 
+          <div class="result-bar hidden" id="resultBar">
+            <div class="result-metrics" id="resultMetrics"></div>
+            <div class="result-actions">
+              <button class="btn btn-secondary btn-sm flex-1" id="copyReportBtn" type="button">実測をコピー</button>
+              <button class="btn btn-danger-ghost btn-sm hidden" id="trashUploadedBtn" type="button">ゴミ箱へ</button>
+            </div>
+          </div>
+
           <div class="filter-tabs" id="filterTabs" role="tablist" aria-label="表示フィルタ">
             <button class="filter-tab active" data-filter="all" type="button" role="tab" aria-selected="true">すべて</button>
             <button class="filter-tab" data-filter="active" type="button" role="tab" aria-selected="false">進行中</button>

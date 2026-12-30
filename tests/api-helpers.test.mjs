@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   AmazonPhotosClient,
   MAX_ALBUM_BATCH_SIZE,
+  MAX_TRASH_BATCH_SIZE,
   parsePageConfig,
   extractNodeId,
   isRetryableStatus,
@@ -70,4 +71,27 @@ test('addToAlbum chunks nodeIds into batches of at most 25', async () => {
     [25, 25, 10],
   );
   assert.equal(sentChunks.flat().length, 60);
+});
+
+test('trashNodes chunks nodeIds into batches of at most 25', async () => {
+  const client = new AmazonPhotosClient({ domain: 'co.jp', sessionId: 'sid-1' });
+  const sentChunks = [];
+  client._fetchJson = async (url, options) => {
+    assert.ok(url.endsWith('/drive/v1/trash'));
+    assert.equal(options.method, 'PATCH');
+    const parsed = JSON.parse(options.body);
+    assert.equal(parsed.op, 'add');
+    sentChunks.push(parsed.value);
+    return { status: 200, data: {} };
+  };
+
+  const ids = Array.from({ length: 53 }, (_, i) => `trash-${i}`);
+  const count = await client.trashNodes(ids);
+
+  assert.equal(MAX_TRASH_BATCH_SIZE, 25);
+  assert.equal(count, 53);
+  assert.deepEqual(
+    sentChunks.map((c) => c.length),
+    [25, 25, 3],
+  );
 });
