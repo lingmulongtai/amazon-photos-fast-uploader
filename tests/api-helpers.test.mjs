@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parsePageConfig, extractNodeId, isRetryableStatus } from '../src/amazon-api.js';
+import {
+  AmazonPhotosClient,
+  MAX_ALBUM_BATCH_SIZE,
+  parsePageConfig,
+  extractNodeId,
+  isRetryableStatus,
+} from '../src/amazon-api.js';
 import { shouldIgnorePath } from '../src/file-scanner.js';
 
 test('parsePageConfig extracts applicationId and endpoints from HTML', () => {
@@ -44,4 +50,24 @@ test('shouldIgnorePath filters macOS and Windows metadata files', () => {
   assert.equal(shouldIgnorePath('Thumbs.db'), true);
   assert.equal(shouldIgnorePath('IMG_0001.ARW', '__MACOSX/IMG_0001.ARW'), true);
   assert.equal(shouldIgnorePath('IMG_0001.ARW', '2026-12/IMG_0001.ARW'), false);
+});
+
+test('addToAlbum chunks nodeIds into batches of at most 25', async () => {
+  const client = new AmazonPhotosClient({ domain: 'co.jp', sessionId: 'sid-1' });
+  const sentChunks = [];
+  client._fetchJson = async (_url, options) => {
+    const parsed = JSON.parse(options.body);
+    sentChunks.push(parsed.value);
+    return { status: 200, data: {} };
+  };
+
+  const ids = Array.from({ length: 60 }, (_, i) => `node-${i}`);
+  await client.addToAlbum('album-1', ids);
+
+  assert.equal(MAX_ALBUM_BATCH_SIZE, 25);
+  assert.deepEqual(
+    sentChunks.map((c) => c.length),
+    [25, 25, 10],
+  );
+  assert.equal(sentChunks.flat().length, 60);
 });

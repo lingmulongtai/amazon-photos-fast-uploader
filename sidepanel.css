@@ -78,34 +78,39 @@ body {
 /* Custom scrollbars across all scrollable surfaces */
 .main,
 .queue-list,
-.dropdown-scroll {
+.dropdown-scroll,
+.banner-toast {
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
 }
 
 .main::-webkit-scrollbar,
 .queue-list::-webkit-scrollbar,
-.dropdown-scroll::-webkit-scrollbar {
+.dropdown-scroll::-webkit-scrollbar,
+.banner-toast::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
 .main::-webkit-scrollbar-track,
 .queue-list::-webkit-scrollbar-track,
-.dropdown-scroll::-webkit-scrollbar-track {
+.dropdown-scroll::-webkit-scrollbar-track,
+.banner-toast::-webkit-scrollbar-track {
   background: transparent;
 }
 
 .main::-webkit-scrollbar-thumb,
 .queue-list::-webkit-scrollbar-thumb,
-.dropdown-scroll::-webkit-scrollbar-thumb {
+.dropdown-scroll::-webkit-scrollbar-thumb,
+.banner-toast::-webkit-scrollbar-thumb {
   background: rgba(255, 255, 255, 0.15);
   border-radius: 999px;
 }
 
 .main::-webkit-scrollbar-thumb:hover,
 .queue-list::-webkit-scrollbar-thumb:hover,
-.dropdown-scroll::-webkit-scrollbar-thumb:hover {
+.dropdown-scroll::-webkit-scrollbar-thumb:hover,
+.banner-toast::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.28);
 }
 
@@ -219,6 +224,9 @@ body {
   background: rgba(56, 189, 248, 0.12);
   border: 1px solid rgba(56, 189, 248, 0.3);
   color: #bae6fd;
+  max-height: 76px;
+  overflow-y: auto;
+  word-break: break-word;
 }
 
 .banner-toast.is-ok {

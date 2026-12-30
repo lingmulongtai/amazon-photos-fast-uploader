@@ -1,3 +1,5 @@
+export const MAX_ALBUM_BATCH_SIZE = 25;
+
 export const BASE_PARAMS = {
   asset: 'ALL',
   tempLink: 'false',
@@ -254,7 +256,7 @@ export class AmazonPhotosClient {
     const unique = [...new Set((nodeIds || []).filter(Boolean))];
     if (!albumId || unique.length === 0) return;
 
-    const chunkSize = 100;
+    const chunkSize = MAX_ALBUM_BATCH_SIZE;
     for (let i = 0; i < unique.length; i += chunkSize) {
       const chunk = unique.slice(i, i + chunkSize);
       await this._fetchJson(`${this.driveUrl}/nodes/${encodeURIComponent(albumId)}/children`, {

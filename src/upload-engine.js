@@ -1,7 +1,15 @@
 import { md5Blob } from './md5.js';
+import { MAX_ALBUM_BATCH_SIZE } from './amazon-api.js';
+
+function defaultHashPoolSize() {
+  const cores = typeof globalThis.navigator?.hardwareConcurrency === 'number'
+    ? globalThis.navigator.hardwareConcurrency
+    : 4;
+  return Math.min(8, Math.max(4, Math.floor(cores * 0.75)));
+}
 
 class HashWorkerPool {
-  constructor(workerUrl, size = 3) {
+  constructor(workerUrl, size = defaultHashPoolSize()) {
     this.workerUrl = workerUrl;
     this.size = size;
     this.workers = [];
@@ -97,7 +105,7 @@ export class UploadEngine {
     this.onUpdate = onUpdate;
     this.onEvent = onEvent;
 
-    this.hashPool = md5Fn ? null : new HashWorkerPool(workerUrl, 3);
+    this.hashPool = md5Fn ? null : new HashWorkerPool(workerUrl);
     this.md5Fn = md5Fn || ((file) => this.hashPool.hash(file));
 
     this.items = [];
@@ -274,16 +282,42 @@ export class UploadEngine {
       this.pendingAlbumNodeIds = [];
       return;
     }
-    if (!force && this.pendingAlbumNodeIds.length < 40) return;
+    if (!force && this.pendingAlbumNodeIds.length < MAX_ALBUM_BATCH_SIZE) return;
     if (this.pendingAlbumNodeIds.length === 0) return;
 
-    const batch = this.pendingAlbumNodeIds.splice(0, this.pendingAlbumNodeIds.length);
+    if (this.albumFlushInFlight) {
+      if (force) {
+        await this.albumFlushInFlight;
+        if (this.pendingAlbumNodeIds.length > 0) {
+          await this._flushAlbum(true);
+        }
+      }
+      return;
+    }
+
+    const run = (async () => {
+      while (
+        this.pendingAlbumNodeIds.length > 0 &&
+        (force || this.pendingAlbumNodeIds.length >= MAX_ALBUM_BATCH_SIZE)
+      ) {
+        const batch = this.pendingAlbumNodeIds.splice(0, MAX_ALBUM_BATCH_SIZE);
+        try {
+          await this.client.addToAlbum(this.albumId, batch);
+        } catch (err) {
+          this.pendingAlbumNodeIds.unshift(...batch);
+          this.onEvent({ type: 'album_error', error: err?.message || String(err) });
+          break;
+        }
+      }
+    })();
+
+    this.albumFlushInFlight = run;
     try {
-      await this.client.addToAlbum(this.albumId, batch);
-    } catch (err) {
-      // Put back so final flush can retry once
-      this.pendingAlbumNodeIds.unshift(...batch);
-      this.onEvent({ type: 'album_error', error: err?.message || String(err) });
+      await run;
+    } finally {
+      if (this.albumFlushInFlight === run) {
+        this.albumFlushInFlight = null;
+      }
     }
   }
 
