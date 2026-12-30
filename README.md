@@ -1,32 +1,63 @@
 # Amazon Photos Fast Uploader
 
-Amazon Photos の Web 版が 1 枚ずつ直列アップロードするボトルネックを解消し、Chrome サイドパネルから **最大 16 並列** でアップロードできる Manifest V3 拡張機能です。
+A Chrome Manifest V3 Side Panel extension that uploads photos and RAW files to Amazon Photos **in parallel (up to 16 concurrent uploads)** instead of the web app's slow one-by-one queue.
 
-## 主な機能
+Amazon Photos Web 版の「1 枚ずつ直列アップロード」によるボトルネックを解消し、Chrome のサイドパネルから **最大 16 並列** で高速アップロードできる拡張機能です（ビルド不要・依存パッケージゼロ）。
 
-- **並列アップロード（1〜16 並列）**: Web 版と同じ内部 API（`upload-photos.amazon.<domain>/v2/upload`）を `XMLHttpRequest` で並列実行。アップロード中もスライダーで並列数をリアルタイム変更可能。
-- **Cookie コピペ不要**: Chrome のログイン済み Amazon セッションを自動検出（`amazon.co.jp` / `.com` / `.co.uk` ほか対応）。
-- **フォルダ丸ごとドラッグ＆ドロップ**: RAW / JPEG に対応し、`.DS_Store` や `._*` などのシステムファイルは自動除外。
-- **MD5 重複スキップ**: Web Worker でメインスレッドを止めずに MD5 を計算し、既にある写真をスキップ。
-- **アルバム自動追加**: 既存アルバムの選択、新規アルバム作成、開いているアルバムタブの自動検出に対応。
-- **フォルダ構造維持（オプション）**: ON にするとドロップしたフォルダ階層を Amazon Photos 側にも作成して保存。
-- **一時停止 / 再開 / 自動リトライ**: 429・5xx・ネットワーク瞬断を自動指数バックオフで再試行。失敗分だけ再試行も可能。
+---
 
-## Chrome への導入手順
+## Features / 主な機能
 
-1. Chrome で `chrome://extensions` を開く
-2. 右上の **デベロッパー モード** を ON にする
-3. **パッケージ化されていない拡張機能を読み込む** をクリックし、このフォルダを選択する
-4. ツールバー右上の拡張アイコン（ピン留め推奨）をクリックするとサイドパネルが開く
+- **Parallel uploads (1–16 concurrent)**: Sends files concurrently to Amazon Photos' upload endpoint (`upload-photos.amazon.<domain>/v2/upload`) using `XMLHttpRequest` with live per-file progress, throughput (MB/s), and ETA. Adjust concurrency live while uploading.
+- **Zero cookie copy-paste**: Uses your existing Chrome login session automatically (`amazon.co.jp`, `amazon.com`, `amazon.co.uk`, `ca`, `de`, `fr`, `it`, `es`, `com.au`).
+- **Folder drag & drop (RAW / JPEG)**: Drop folders directly into the side panel. System junk files (`.DS_Store`, `._*`, `Thumbs.db`, `__MACOSX`) are ignored automatically.
+- **Client-side MD5 deduplication**: Computes MD5 hashes in parallel Web Workers (non-blocking UI) and skips files that already exist in your Amazon Photos library.
+- **Album targeting**: Upload straight into an existing album (auto-detects the album tab you currently have open) or create a new album on the fly. Batches additions automatically within Amazon's 25-item API limit.
+- **Optional folder preservation**: Keep your local directory hierarchy in Amazon Photos when enabled.
+- **Pause / Resume / Auto-retry**: Exponential backoff retries for `429`, `5xx`, timeouts, and transient network errors, plus one-click retry for failed files.
 
-## 使い方
+---
 
-1. Chrome で [Amazon Photos](https://www.amazon.co.jp/photos) にログインしておく
-2. 拡張アイコンをクリックしてサイドパネルを開く（上部に `amazon.co.jp` と緑ドットが表示されれば準備完了）
-3. 写真やフォルダをドロップして、並列数（最初は 8〜12 並列がおすすめ）を選び **アップロード開始**
+## Install (Chrome / Chromium) / 導入手順
 
-## テストの実行
+No build step is required. Load the repository folder directly as an unpacked extension:
+
+1. Clone or download this repository:
+   ```bash
+   git clone https://github.com/lingmulongtai/amazon-photos-fast-uploader.git
+   ```
+2. Open `chrome://extensions` in Chrome (or Chromium-based browsers such as Vivaldi, Edge, Brave).
+3. Turn on **Developer mode** (top right).
+4. Click **Load unpacked** (パッケージ化されていない拡張機能を読み込む) and select the cloned folder.
+5. Sign in to [Amazon Photos](https://www.amazon.co.jp/photos) (or your regional domain) and click the extension icon to open the side panel.
+
+---
+
+## Privacy & Security / プライバシーとセキュリティ
+
+- **Direct-to-Amazon only**: All requests go directly from your browser to official `*.amazon.<domain>` endpoints. No third-party servers, analytics, or telemetry are used.
+- **Scoped header rules**: Uses `declarativeNetRequest` session rules restricted strictly to `initiatorDomains: [chrome.runtime.id]` so regular browsing traffic is untouched.
+- **Local preferences only**: Only your UI preferences (concurrency, deduplication toggle, folder toggle) are stored in `chrome.storage.local`.
+
+---
+
+## Disclaimer / 注意事項
+
+- This is an unofficial open-source tool and is **not affiliated with or endorsed by Amazon**.
+- It uses Amazon Photos' internal web endpoints; changes by Amazon may require updates.
+- Setting very high concurrency may trigger temporary rate limits (`429`); 8–12 concurrent uploads is a good starting point.
+- Very large video files (>2 GB) may hit Amazon Photos' web upload size limit.
+
+---
+
+## Development & Tests
+
+Requires Node.js 20+ (no `npm install` needed):
 
 ```bash
 node --test tests/*.test.mjs
 ```
+
+## License
+
+[MIT](LICENSE)
