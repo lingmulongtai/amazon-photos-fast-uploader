@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Amazon Photos Fast Uploader</title>
+    <link rel="stylesheet" href="sidepanel.css" />
+  </head>
+  <body>
+    <div class="app" data-power="mid">
+      <header class="topbar">
+        <div class="connection" id="connectionBadge" title="接続状態">
+          <span class="status-dot" id="statusDot"></span>
+          <span class="connection-label" id="connectionLabel">接続確認中…</span>
+        </div>
+        <button class="icon-btn" id="reconnectBtn" type="button" title="セッションを再確認" aria-label="セッションを再確認">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+            <polyline points="21 3 21 9 15 9" />
+          </svg>
+        </button>
+      </header>
+
+      <div class="banner banner-warn hidden" id="authBanner" role="alert">
+        <p class="banner-text" id="authBannerText">Amazon Photos にログインしてから再接続してください。</p>
+        <div class="banner-actions">
+          <button class="btn btn-primary btn-sm" id="openAmazonBtn" type="button">Amazon Photos を開く</button>
+          <button class="btn btn-ghost btn-sm" id="retryConnectBtn" type="button">再確認</button>
+        </div>
+      </div>
+
+      <div class="banner banner-toast hidden" id="toastBanner" role="status"></div>
+
+      <main class="main">
+        <!-- Dropzone -->
+        <section class="dropzone" id="dropzone" aria-label="写真またはフォルダを追加">
+          <div class="dropzone-inner">
+            <div class="drop-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 16V4" />
+                <polyline points="7 9 12 4 17 9" />
+                <path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+              </svg>
+            </div>
+            <div class="drop-copy">
+              <p class="drop-title">写真・フォルダをドロップ</p>
+              <p class="drop-sub">RAW / JPEG 対応・フォルダ丸ごと追加できます</p>
+            </div>
+            <div class="drop-buttons">
+              <button class="btn btn-secondary btn-sm" id="pickFilesBtn" type="button">ファイル選択</button>
+              <button class="btn btn-secondary btn-sm" id="pickFolderBtn" type="button">フォルダ選択</button>
+            </div>
+          </div>
+          <input id="fileInput" type="file" multiple hidden />
+          <input id="folderInput" type="file" webkitdirectory multiple hidden />
+        </section>
+
+        <!-- Controls -->
+        <section class="card controls-card">
+          <div class="control-block">
+            <div class="control-header">
+              <label class="control-label" for="concurrencySlider">同時アップロード数</label>
+              <span class="concurrency-value" id="concurrencyValue">8 並列</span>
+            </div>
+            <div class="slider-wrap">
+              <input
+                id="concurrencySlider"
+                class="slider"
+                type="range"
+                min="1"
+                max="16"
+                step="1"
+                value="8"
+                aria-label="同時アップロード数"
+              />
+            </div>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="control-block">
+            <div class="control-header">
+              <span class="control-label" id="albumDropdownLabel">追加先アルバム</span>
+            </div>
+            <div class="dropdown" id="albumDropdown">
+              <button
+                class="dropdown-trigger"
+                id="albumTrigger"
+                type="button"
+                aria-haspopup="listbox"
+                aria-expanded="false"
+                aria-labelledby="albumDropdownLabel albumTriggerText"
+              >
+                <span class="dropdown-trigger-text" id="albumTriggerText">追加しない（タイムラインのみ）</span>
+                <svg class="dropdown-chevron" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
+              </button>
+              <div class="dropdown-popover hidden" id="albumPopover" role="listbox" tabindex="-1">
+                <div class="dropdown-scroll" id="albumOptions"></div>
+              </div>
+            </div>
+
+            <div class="new-album-row hidden" id="newAlbumRow">
+              <input
+                id="newAlbumInput"
+                class="text-input"
+                type="text"
+                placeholder="新しいアルバム名を入力…"
+                maxlength="120"
+              />
+            </div>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="toggle-grid">
+            <label class="toggle-item" for="skipDuplicatesToggle">
+              <span class="toggle-text">重複スキップ</span>
+              <span class="switch">
+                <input id="skipDuplicatesToggle" type="checkbox" checked />
+                <span class="switch-track"></span>
+              </span>
+            </label>
+            <label class="toggle-item" for="preserveFoldersToggle">
+              <span class="toggle-text">フォルダ維持</span>
+              <span class="switch">
+                <input id="preserveFoldersToggle" type="checkbox" />
+                <span class="switch-track"></span>
+              </span>
+            </label>
+          </div>
+        </section>
+
+        <!-- Progress & Queue (shown only when files exist) -->
+        <section class="card queue-card hidden" id="queueSection">
+          <div class="summary-top">
+            <div class="summary-metrics">
+              <span class="summary-percent" id="summaryPercent">0%</span>
+              <span class="summary-count" id="summaryCount">0 / 0</span>
+              <span class="summary-badge badge-skip hidden" id="summarySkipped"></span>
+              <span class="summary-badge badge-err hidden" id="summaryFailed"></span>
+            </div>
+            <div class="summary-speed" id="summarySpeed">—</div>
+          </div>
+
+          <div class="progress-track" aria-hidden="true">
+            <div class="progress-fill" id="progressFill"></div>
+          </div>
+
+          <div class="summary-subrow">
+            <span class="summary-bytes" id="summaryBytes">0 B / 0 B</span>
+            <span class="summary-eta" id="summaryEta">待機中</span>
+          </div>
+
+          <div class="action-row">
+            <button class="btn btn-primary flex-1" id="primaryActionBtn" type="button">アップロード開始</button>
+            <button class="btn btn-secondary hidden" id="retryFailedBtn" type="button">失敗を再試行</button>
+            <button class="btn btn-ghost" id="clearBtn" type="button">クリア</button>
+          </div>
+
+          <div class="filter-tabs" id="filterTabs" role="tablist" aria-label="表示フィルタ">
+            <button class="filter-tab active" data-filter="all" type="button" role="tab" aria-selected="true">すべて</button>
+            <button class="filter-tab" data-filter="active" type="button" role="tab" aria-selected="false">進行中</button>
+            <button class="filter-tab" data-filter="done" type="button" role="tab" aria-selected="false">完了</button>
+            <button class="filter-tab" data-filter="error" type="button" role="tab" aria-selected="false">エラー</button>
+          </div>
+
+          <div class="queue-list-shell">
+            <div class="queue-list" id="queueList"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script type="module" src="src/sidepanel.js"></script>
+  </body>
+</html>
