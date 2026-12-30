@@ -51,6 +51,7 @@ const els = {
   trashUploadedBtn: $('trashUploadedBtn'),
   filterTabs: $('filterTabs'),
   queueList: $('queueList'),
+  appVersion: $('appVersion'),
 };
 
 const state = {
@@ -840,6 +841,14 @@ window.addEventListener('beforeunload', () => {
 });
 
 // Boot
+try {
+  const version = chrome.runtime.getManifest?.()?.version;
+  if (version && els.appVersion) {
+    els.appVersion.textContent = `v${version}`;
+  }
+} catch {
+  // Fallback to HTML version text
+}
 await loadPrefs();
 renderAlbumOptions();
 connectSession();
