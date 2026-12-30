@@ -78,6 +78,14 @@ node scripts/generate-bench-dataset.mjs --out /tmp/ap-bench-4mb --count 300 --wi
 
 ---
 
+## Why a Chrome Side Panel Extension? / なぜ Chrome サイドパネル拡張なのか
+
+- **Works across platforms with zero setup / OS を問わずそのまま使える**: Runs on macOS, Windows, Linux, and ChromeOS in Chrome, Vivaldi, Edge, Brave, and other Chromium browsers — no desktop app, Python environment, or cookie copy-paste required.
+- **Persistent Side Panel, not a fragile page overlay / ページ内オーバーレイではなく横パネル常駐**: Uploads keep running cleanly even when you switch tabs, navigate, or reload pages.
+- **No need to keep Amazon Photos open / Amazon Photos を開かずに使える**: As long as you are signed in to Amazon in your browser, you can drop photos and watch live upload progress beside YouTube, X, or any other tab while you wait.
+
+---
+
 ## Features / 主な機能
 
 - **Parallel uploads (1–16 concurrent)**: Sends files concurrently to Amazon Photos' upload endpoint (`upload-photos.amazon.<domain>/v2/upload`) using `XMLHttpRequest` with live per-file progress, throughput (MB/s), and ETA. Adjust concurrency live while uploading.
