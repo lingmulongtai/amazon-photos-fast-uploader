@@ -1,0 +1,47 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { parsePageConfig, extractNodeId, isRetryableStatus } from '../src/amazon-api.js';
+import { shouldIgnorePath } from '../src/file-scanner.js';
+
+test('parsePageConfig extracts applicationId and endpoints from HTML', () => {
+  const sampleHtml = `
+    <script>
+      window.__CONFIG__ = {
+        "applicationId": "YW16bjEuYXBwbGljYXRpb24uMTIzNA==",
+        "uploadServiceEndpoint": "https:\\/\\/upload-photos.amazon.co.jp",
+        "proxyServiceEndpoint": "https:\\u002F\\u002Fcontent-na.drive.amazonaws.com\\u002Fcdproxy\\u002Fdrive\\u002Fv1"
+      };
+    </script>
+  `;
+  const cfg = parsePageConfig(sampleHtml);
+  assert.equal(cfg.applicationId, 'YW16bjEuYXBwbGljYXRpb24uMTIzNA==');
+  assert.equal(cfg.uploadServiceEndpoint, 'https://upload-photos.amazon.co.jp');
+  assert.equal(cfg.proxyServiceEndpoint, 'https://content-na.drive.amazonaws.com/cdproxy/drive/v1');
+});
+
+test('extractNodeId handles standard and conflict payloads', () => {
+  assert.equal(extractNodeId({ id: 'abc123' }), 'abc123');
+  assert.equal(extractNodeId({ info: { nodeId: 'dup456' } }), 'dup456');
+  assert.equal(extractNodeId({ nodeId: 'n789' }), 'n789');
+  assert.equal(extractNodeId(null), null);
+});
+
+test('isRetryableStatus classifies HTTP statuses accurately', () => {
+  assert.equal(isRetryableStatus(0), true);
+  assert.equal(isRetryableStatus(408), true);
+  assert.equal(isRetryableStatus(429), true);
+  assert.equal(isRetryableStatus(500), true);
+  assert.equal(isRetryableStatus(503), true);
+  assert.equal(isRetryableStatus(400), false);
+  assert.equal(isRetryableStatus(401), false);
+  assert.equal(isRetryableStatus(403), false);
+  assert.equal(isRetryableStatus(409), false);
+});
+
+test('shouldIgnorePath filters macOS and Windows metadata files', () => {
+  assert.equal(shouldIgnorePath('.DS_Store'), true);
+  assert.equal(shouldIgnorePath('._IMG_0001.CR3'), true);
+  assert.equal(shouldIgnorePath('Thumbs.db'), true);
+  assert.equal(shouldIgnorePath('IMG_0001.ARW', '__MACOSX/IMG_0001.ARW'), true);
+  assert.equal(shouldIgnorePath('IMG_0001.ARW', '2026-12/IMG_0001.ARW'), false);
+});
