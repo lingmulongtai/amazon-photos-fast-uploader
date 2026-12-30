@@ -196,3 +196,61 @@ test('UploadEngine retries retryable errors and supports retryFailed', async () 
   assert.equal(snap.failed, 0);
   engine.destroy();
 });
+
+test('UploadEngine pauses cleanly without crashing if client disconnects mid-hash', async () => {
+  let releaseHash;
+  const mockClient = {
+    rootNode: { id: 'root-1' },
+    async findExistingByMd5() {
+      return null;
+    },
+    async uploadFile({ file }) {
+      return { status: 'uploaded', nodeId: `ok-${file.name}` };
+    },
+  };
+
+  let finished = false;
+  const engine = new UploadEngine({
+    client: mockClient,
+    concurrency: 2,
+    skipDuplicates: true,
+    md5Fn: () =>
+      new Promise((resolve) => {
+        releaseHash = () => resolve('md5-delayed');
+      }),
+    onEvent: (ev) => {
+      if (ev.type === 'finished') finished = true;
+    },
+  });
+
+  engine.addFiles([makeFileEntry('slow.arw', 512)]);
+  engine.start();
+
+  await new Promise((r) => setTimeout(r, 15));
+  // Disconnect client while hashing is still in flight
+  engine.setClient(null);
+  releaseHash();
+  await new Promise((r) => setTimeout(r, 20));
+
+  let snap = engine.getSnapshot();
+  assert.equal(snap.paused, true);
+  assert.equal(snap.queued, 1);
+  assert.equal(snap.failed, 0);
+
+  // Reconnect and resume
+  engine.setClient(mockClient);
+  engine.resume();
+  await new Promise((resolve) => {
+    const check = setInterval(() => {
+      if (finished) {
+        clearInterval(check);
+        resolve();
+      }
+    }, 10);
+  });
+
+  snap = engine.getSnapshot();
+  assert.equal(snap.done, 1);
+  assert.equal(snap.failed, 0);
+  engine.destroy();
+});

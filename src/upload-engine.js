@@ -128,6 +128,9 @@ export class UploadEngine {
 
   setClient(client) {
     this.client = client;
+    if (!client && this.running && !this.paused) {
+      this.pause();
+    }
   }
 
   setConcurrency(n) {
@@ -277,25 +280,31 @@ export class UploadEngine {
   }
 
   _pump() {
-    if (!this.running || this.paused) return;
+    if (!this.running || this.paused || !this.client) return;
 
     while (this.activeWorkers < this.concurrency) {
       const next = this._nextQueuedItem();
       if (!next) break;
       this.activeWorkers++;
-      this._processItem(next).finally(() => {
-        this.activeWorkers--;
-        if (this.running && !this.paused) {
-          this._pump();
-        }
-        this._checkFinished();
-      });
+      this._processItem(next)
+        .catch((err) => {
+          next.status = 'error';
+          next.error = err?.message || '予期しないエラー';
+          this._scheduleUpdate(true);
+        })
+        .finally(() => {
+          this.activeWorkers--;
+          if (this.running && !this.paused && this.client) {
+            this._pump();
+          }
+          this._checkFinished();
+        });
     }
   }
 
   async _flushAlbum(force = false) {
-    if (!this.albumId) {
-      this.pendingAlbumNodeIds = [];
+    if (!this.albumId || !this.client) {
+      if (!this.albumId) this.pendingAlbumNodeIds = [];
       return;
     }
     if (!force && this.pendingAlbumNodeIds.length < MAX_ALBUM_BATCH_SIZE) return;
@@ -400,16 +409,24 @@ export class UploadEngine {
       }
     }
 
-    if (this.paused || !this.running) {
+    if (this.paused || !this.running || !this.client) {
       item.status = 'queued';
       item.loaded = 0;
       this._scheduleUpdate();
       return;
     }
 
+    const client = this.client;
+
     // Step 2: Optional server-side duplicate check by MD5
-    if (this.skipDuplicates && typeof this.client.findExistingByMd5 === 'function') {
-      const existingId = await this.client.findExistingByMd5(item.md5);
+    if (this.skipDuplicates && typeof client.findExistingByMd5 === 'function') {
+      const existingId = await client.findExistingByMd5(item.md5);
+      if (this.paused || !this.running || !this.client) {
+        item.status = 'queued';
+        item.loaded = 0;
+        this._scheduleUpdate();
+        return;
+      }
       if (existingId) {
         item.status = 'skipped';
         item.nodeId = existingId;
@@ -424,10 +441,10 @@ export class UploadEngine {
     }
 
     // Step 3: Optional folder creation
-    let parentNodeId = this.client.rootNode?.id || null;
+    let parentNodeId = client.rootNode?.id || null;
     if (this.preserveFolders && item.relativePath) {
       try {
-        parentNodeId = await this.client.ensureFolderPath(item.relativePath);
+        parentNodeId = await client.ensureFolderPath(item.relativePath);
       } catch (err) {
         if (err?.code === 'AUTH_EXPIRED') {
           this._handleAuthExpired(item, err);
@@ -445,7 +462,8 @@ export class UploadEngine {
     this._scheduleUpdate();
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
-      if (this.paused || !this.running) {
+      const activeClient = this.client;
+      if (this.paused || !this.running || !activeClient) {
         item.status = 'queued';
         item.loaded = 0;
         this._scheduleUpdate();
@@ -457,7 +475,7 @@ export class UploadEngine {
       let prevLoaded = 0;
 
       try {
-        const res = await this.client.uploadFile({
+        const res = await activeClient.uploadFile({
           file: item.file,
           md5: item.md5,
           parentNodeId,
