@@ -361,6 +361,10 @@ async function handleIncomingFiles(entries) {
     return;
   }
 
+  if (!engine.running) {
+    els.toastBanner.classList.add('hidden');
+  }
+
   // Auto-start if already running
   if (engine.running && !engine.paused) {
     engine.start();

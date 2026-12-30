@@ -254,3 +254,69 @@ test('UploadEngine pauses cleanly without crashing if client disconnects mid-has
   assert.equal(snap.failed, 0);
   engine.destroy();
 });
+
+test('UploadEngine resets previous completed batch metrics when adding new files after finish', async () => {
+  const mockClient = {
+    rootNode: { id: 'root-1' },
+    async findExistingByMd5() {
+      return null;
+    },
+    async uploadFile({ file, onProgress }) {
+      onProgress?.(file.size, file.size);
+      await new Promise((r) => setTimeout(r, 15));
+      return { status: 'uploaded', nodeId: `node-${file.name}` };
+    },
+  };
+
+  let finishCount = 0;
+  const engine = new UploadEngine({
+    client: mockClient,
+    concurrency: 2,
+    skipDuplicates: false,
+    md5Fn: async (f) => `md5-${f.name}`,
+    onEvent: (ev) => {
+      if (ev.type === 'finished') finishCount++;
+    },
+  });
+
+  // First run
+  engine.addFiles([makeFileEntry('batch1.jpg', 1024)]);
+  engine.start();
+  await new Promise((resolve) => {
+    const check = setInterval(() => {
+      if (finishCount >= 1) {
+        clearInterval(check);
+        resolve();
+      }
+    }, 10);
+  });
+
+  const firstSnap = engine.getSnapshot();
+  assert.equal(firstSnap.done, 1);
+  assert.ok(firstSnap.elapsedMs > 0);
+
+  // Add second batch without calling clearAll()
+  engine.addFiles([makeFileEntry('batch2.jpg', 2048)]);
+  const queuedSnap = engine.getSnapshot();
+  assert.equal(queuedSnap.total, 1);
+  assert.equal(queuedSnap.done, 0);
+  assert.equal(queuedSnap.elapsedMs, 0);
+  assert.equal(queuedSnap.peakSpeedBps, 0);
+
+  engine.start();
+  await new Promise((resolve) => {
+    const check = setInterval(() => {
+      if (finishCount >= 2) {
+        clearInterval(check);
+        resolve();
+      }
+    }, 10);
+  });
+
+  const secondSnap = engine.getSnapshot();
+  assert.equal(secondSnap.total, 1);
+  assert.equal(secondSnap.done, 1);
+  assert.equal(secondSnap.uploadedBytes, 2048);
+  assert.deepEqual(engine.getUploadedNodeIds(), ['node-batch2.jpg']);
+  engine.destroy();
+});

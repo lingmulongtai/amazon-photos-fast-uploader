@@ -148,6 +148,23 @@ export class UploadEngine {
   }
 
   addFiles(scannedEntries) {
+    if (
+      Array.isArray(scannedEntries) &&
+      scannedEntries.length > 0 &&
+      !this.running &&
+      !this.paused &&
+      this.items.length > 0 &&
+      this.items.every((it) => it.status === 'done' || it.status === 'skipped')
+    ) {
+      // Previous batch finished cleanly: start fresh so metrics & trash scope don't mix across runs
+      this.items = [];
+      this.pendingAlbumNodeIds = [];
+      this.speedSamples = [];
+      this.activeRunStartedAt = null;
+      this.accumulatedActiveMs = 0;
+      this.peakSpeedBps = 0;
+    }
+
     const existingKeys = new Set(
       this.items
         .filter((it) => it.status === 'queued' || it.status === 'hashing' || it.status === 'uploading')
