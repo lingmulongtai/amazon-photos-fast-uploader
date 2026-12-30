@@ -101,16 +101,25 @@ node scripts/generate-bench-dataset.mjs --out /tmp/ap-bench-4mb --count 300 --wi
 
 ## Install (Chrome / Chromium) / 導入手順
 
-No build step is required. Load the repository folder directly as an unpacked extension:
+No build step is required.
 
-1. Clone or download this repository:
-   ```bash
-   git clone https://github.com/lingmulongtai/amazon-photos-fast-uploader.git
-   ```
-2. Open `chrome://extensions` in Chrome (or Chromium-based browsers such as Vivaldi, Edge, Brave).
+### Option A: Download ZIP from Releases (Easiest / 一番簡単)
+
+1. Download the latest `amazon-photos-fast-uploader-vX.Y.Z.zip` from [**GitHub Releases**](https://github.com/lingmulongtai/amazon-photos-fast-uploader/releases/latest) and unzip it.
+2. Open `chrome://extensions` in Chrome (or Vivaldi, Edge, Brave, etc.).
 3. Turn on **Developer mode** (top right).
-4. Click **Load unpacked** (パッケージ化されていない拡張機能を読み込む) and select the cloned folder.
+4. Click **Load unpacked** (パッケージ化されていない拡張機能を読み込む) and select the unzipped `amazon-photos-fast-uploader` folder.
 5. Sign in to [Amazon Photos](https://www.amazon.co.jp/photos) (or your regional domain) and click the extension icon to open the side panel.
+
+> **Updating / 更新方法**: Download and unzip the new release ZIP, overwrite the folder (or load the new folder), and click the reload (↻) icon in `chrome://extensions`. The current version (`vX.Y.Z`) is displayed in the side panel footer.
+
+### Option B: Clone via Git
+
+```bash
+git clone https://github.com/lingmulongtai/amazon-photos-fast-uploader.git
+```
+
+Then follow steps 2–5 above and select the cloned folder.
 
 ---
 
